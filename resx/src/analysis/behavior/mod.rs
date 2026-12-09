@@ -3,6 +3,8 @@ use serde::Serialize;
 
 use crate::formats::pe::{read_clr_info, ImportDll, PeFile};
 
+use crate::analysis::headers::ArgValue;
+use crate::analysis::resolution::ResolutionReport;
 use crate::analysis::{image::ImageFacts, session::AnalysisSession};
 
 const COMIMAGE_FLAGS_ILONLY: u32 = 0x0000_0001;
@@ -123,29 +125,21 @@ pub(crate) fn analyze_with_context(
         findings.merge(scan_medium_clusters(&insns));
         let resolved = session.resolution();
         resolution = Some(resolved);
+        let mut arguments = CallArguments::new(session);
+        findings.merge(scan_isolation_policy(
+            &insns,
+            imports,
+            resolved,
+            &mut arguments,
+        ));
         if let Some(headers) = headers {
-            let mut arguments = std::collections::HashMap::new();
-            let mut visited = std::collections::HashSet::new();
             for insn in &insns {
-                let name = resolved
-                    .call_target(insn.rva)
-                    .and_then(|api| api.api.as_deref())
-                    .or_else(|| insn.import_call.map(|(_, name)| name));
-                let Some(prototype) = name.and_then(|name| headers.prototype(name)) else {
+                let Some(prototype) =
+                    call_name(resolved, insn).and_then(|name| headers.prototype(name))
+                else {
                     continue;
                 };
-                if !arguments.contains_key(&insn.rva) {
-                    if let Some(body) = resolved.function_containing(pe, raw, insn.rva) {
-                        if body.first().is_some_and(|first| visited.insert(first.ip())) {
-                            arguments.extend(crate::analysis::resolution::call_arguments_in(
-                                analysis,
-                                session.exports(),
-                                &body,
-                            ));
-                        }
-                    }
-                }
-                let mut args = arguments.get(&insn.rva).cloned().unwrap_or_default();
+                let mut args = arguments.at(insn.rva).to_vec();
                 headers.classify_callbacks(prototype, &mut args, pe, raw);
                 api_signatures.insert(
                     insn.rva,
@@ -624,6 +618,128 @@ fn scan_medium_clusters(insns: &[ScannedInsn]) -> Findings {
                 evidence,
             ));
         }
+    }
+    findings
+}
+
+/// `ProcThreadAttributeValue(36, FALSE, TRUE, FALSE)`: the Windows 11 isolation
+/// policy that NtCreateUserProcess turns into kernel anti-tamper protection.
+const PROC_THREAD_ATTRIBUTE_ISOLATION_CONFIGURATION: u64 = 0x0002_0024;
+const SECURITY_ISOLATION_CONFIGURATION_SIZE: u64 = 28;
+
+/// Call-site arguments, recovered once per containing function on first use.
+struct CallArguments<'s, 'a> {
+    session: &'s AnalysisSession<'a>,
+    by_site: std::collections::HashMap<u32, Vec<ArgValue>>,
+    visited: std::collections::HashSet<u64>,
+}
+
+impl<'s, 'a> CallArguments<'s, 'a> {
+    fn new(session: &'s AnalysisSession<'a>) -> Self {
+        Self {
+            session,
+            by_site: Default::default(),
+            visited: Default::default(),
+        }
+    }
+
+    fn at(&mut self, rva: u32) -> &[ArgValue] {
+        if !self.by_site.contains_key(&rva) {
+            let analysis = self.session.image();
+            let body =
+                self.session
+                    .resolution()
+                    .function_containing(analysis.pe(), analysis.raw(), rva);
+            if let Some(body) = body {
+                if body
+                    .first()
+                    .is_some_and(|first| self.visited.insert(first.ip()))
+                {
+                    self.by_site
+                        .extend(crate::analysis::resolution::call_arguments_in(
+                            analysis,
+                            self.session.exports(),
+                            &body,
+                        ));
+                }
+            }
+        }
+        self.by_site.get(&rva).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// The API a call site reaches: a dynamically resolved pointer, else an IAT slot.
+fn call_name<'r>(resolved: &'r ResolutionReport, insn: &ScannedInsn<'r>) -> Option<&'r str> {
+    resolved
+        .call_target(insn.rva)
+        .and_then(|api| api.api.as_deref())
+        .or_else(|| insn.import_call.map(|(_, name)| name))
+}
+
+/// UpdateProcThreadAttribute with the isolation-configuration attribute. The
+/// import alone is ordinary (parent spoofing, handle lists, mitigations); only a
+/// recovered attribute constant of 0x20024 names the anti-tamper policy.
+fn scan_isolation_policy(
+    insns: &[ScannedInsn],
+    imports: &[ImportDll],
+    resolved: &ResolutionReport,
+    arguments: &mut CallArguments,
+) -> Findings {
+    const API: &str = "UpdateProcThreadAttribute";
+    let mut findings = Findings::default();
+    let reachable = imports
+        .iter()
+        .any(|dll| dll.entries.iter().any(|entry| entry.name == API))
+        || resolved
+            .resolved
+            .iter()
+            .any(|api| api.api.as_deref() == Some(API));
+    if !reachable {
+        return findings;
+    }
+    for insn in insns {
+        if call_name(resolved, insn) != Some(API)
+            || insn
+                .import_call
+                .is_some_and(|(dll, _)| !apis::is_core_library(dll))
+        {
+            continue;
+        }
+        let args = arguments.at(insn.rva);
+        if args.get(2)
+            != Some(&ArgValue::Int(
+                PROC_THREAD_ATTRIBUTE_ISOLATION_CONFIGURATION,
+            ))
+        {
+            continue;
+        }
+        let mut evidence = vec![
+            format!(
+                "0x{:08X}: {} -> UpdateProcThreadAttribute",
+                insn.rva, insn.text
+            ),
+            "Attribute = 0x20024 (PROC_THREAD_ATTRIBUTE_ISOLATION_CONFIGURATION, attribute 36, input)"
+                .to_owned(),
+        ];
+        evidence.push(match args.get(4) {
+            Some(ArgValue::Int(SECURITY_ISOLATION_CONFIGURATION_SIZE)) => {
+                "cbSize = 28, matching SECURITY_ISOLATION_CONFIGURATION".to_owned()
+            }
+            Some(ArgValue::Int(size)) => format!(
+                "cbSize = {size}, not the 28-byte SECURITY_ISOLATION_CONFIGURATION seen on 26100"
+            ),
+            _ => "cbSize not recovered".to_owned(),
+        });
+        findings.push(finding(
+            "anti-tamper",
+            "process-isolation-anti-tamper-policy",
+            "high",
+            "high",
+            "callsite-arguments",
+            Some(insn.rva),
+            "process attribute list requests the isolation-configuration policy; a child created with it (CreateProcess with EXTENDED_STARTUPINFO_PRESENT) gets kernel anti-tamper protection that restricts handles opened to it, including its creator's",
+            evidence,
+        ));
     }
     findings
 }

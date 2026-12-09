@@ -136,11 +136,17 @@ type Definition = (
     bool,
 );
 
+/// kernel32, kernelbase, or an api-ms-win-core API set that forwards to them.
+pub fn is_core_library(dll: &str) -> bool {
+    let library = dll.to_ascii_lowercase();
+    matches!(library.as_str(), "kernel32.dll" | "kernelbase.dll")
+        || library.starts_with("api-ms-win-core-")
+}
+
 pub fn lookup(dll: &str, name: &str) -> Option<Spec> {
     let name = ordinal_name(dll, name).unwrap_or(name);
     let library = dll.to_ascii_lowercase();
-    let core = matches!(library.as_str(), "kernel32.dll" | "kernelbase.dll")
-        || library.starts_with("api-ms-win-core-");
+    let core = is_core_library(&library);
     let native = matches!(library.as_str(), "ntdll.dll" | "ntoskrnl.exe");
     let wide = name.ends_with('W');
     let text0 = if wide {
