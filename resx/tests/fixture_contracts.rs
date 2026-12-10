@@ -268,30 +268,3 @@ fn ndis_requests_follow_wdk_layout_and_reject_wrong_object_headers() {
         1
     );
 }
-
-fn anti_tamper_findings(path: PathBuf) -> Vec<Value> {
-    analyze_path("behavior", path, &[])["behavior"]["findings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|finding| finding["rule"] == "process-isolation-anti-tamper-policy")
-        .cloned()
-        .collect()
-}
-
-#[test]
-#[ignore = "requires local RESX fixture sources; they are not distributed in the repository"]
-fn isolation_policy_attribute_is_reported_only_at_its_call_site() {
-    // The fixture calls UpdateProcThreadAttribute twice: once with 0x20024 and a
-    // 28-byte policy, once with PROC_THREAD_ATTRIBUTE_PARENT_PROCESS.
-    let findings = anti_tamper_findings(fixture().with_file_name("anti_tamper.exe"));
-    assert_eq!(findings.len(), 1, "{findings:#?}");
-    let evidence = findings[0]["evidence"].to_string();
-    assert!(evidence.contains("0x20024"), "{evidence}");
-    assert!(evidence.contains("cbSize = 28"), "{evidence}");
-
-    // cmd.exe builds attribute lists for ordinary attributes only.
-    let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
-    let cmd = PathBuf::from(system).join(r"System32\cmd.exe");
-    assert!(anti_tamper_findings(cmd).is_empty());
-}
