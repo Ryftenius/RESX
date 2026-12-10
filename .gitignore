@@ -33,3 +33,5 @@ __pycache__/
 *.obj
 *.dmp
 *.log
+# Test samples are built from source by resx/tests/data/build.ps1.
+/resx/tests/data/*.exe

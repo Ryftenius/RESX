@@ -1,11 +1,12 @@
 #![cfg(windows)]
 
-use std::path::Path;
+mod common;
+
 use std::process::Command;
 
 #[test]
 fn public_overlap_fixture_exposes_both_streams_and_hidden_call() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/overlap_probe.exe");
+    let fixture = common::sample("overlap_probe");
     let result = Command::new(env!("CARGO_BIN_EXE_resx"))
         .args(["dump", fixture.to_str().unwrap(), "OverlapProbe"])
         .args(["--bytes", "--calls", "--no-pdb", "--no-color"])
@@ -38,7 +39,7 @@ fn public_overlap_fixture_exposes_both_streams_and_hidden_call() {
 
 #[test]
 fn overlap_is_clear_without_instruction_bytes() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/overlap_probe.exe");
+    let fixture = common::sample("overlap_probe");
     let result = Command::new(env!("CARGO_BIN_EXE_resx"))
         .args(["dump", fixture.to_str().unwrap(), "OverlapProbe"])
         .args(["--calls", "--no-pdb", "--no-color"])
@@ -53,7 +54,7 @@ fn overlap_is_clear_without_instruction_bytes() {
 
 #[test]
 fn overlapping_paths_have_distinct_terminal_colors() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/overlap_probe.exe");
+    let fixture = common::sample("overlap_probe");
     let result = Command::new(env!("CARGO_BIN_EXE_resx"))
         .args(["dump", fixture.to_str().unwrap(), "OverlapProbe"])
         .args(["--bytes", "--no-pdb", "--color"])
@@ -67,7 +68,7 @@ fn overlapping_paths_have_distinct_terminal_colors() {
 
 #[test]
 fn ordinary_function_keeps_compact_listing() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/overlap_probe.exe");
+    let fixture = common::sample("overlap_probe");
     let result = Command::new(env!("CARGO_BIN_EXE_resx"))
         .args(["dump", fixture.to_str().unwrap(), "HiddenTarget"])
         .args(["--no-pdb", "--no-color"])

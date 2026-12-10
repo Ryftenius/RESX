@@ -1,5 +1,7 @@
 #![cfg(windows)]
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -33,7 +35,7 @@ fn anti_tamper_findings(path: &Path) -> Vec<Value> {
 /// a 28-byte policy, once with PROC_THREAD_ATTRIBUTE_PARENT_PROCESS.
 #[test]
 fn isolation_policy_attribute_is_reported_only_at_its_call_site() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/anti_tamper.exe");
+    let fixture = common::sample("anti_tamper");
     let findings = anti_tamper_findings(&fixture);
     assert_eq!(findings.len(), 1, "{findings:#?}");
     let evidence = findings[0]["evidence"].to_string();

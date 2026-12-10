@@ -1,3 +1,10 @@
+/*
+ * Public test sample: encoded API names resolved through a PEB loader-list walk and a
+ * manual export-table walk. The seven kernelbase exports are XOR-0x5A encoded and never
+ * imported. The executable page holds only RET and is never called.
+ *
+ * Built by build.ps1 in this directory (/Od /MD); README Example 1 uses its output.
+ */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winternl.h>
@@ -6,7 +13,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Static-analysis fixture. The executable page holds only RET and is never called. */
 #define KEY 0x5a
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 static const unsigned char n_alloc[] = {0x0c,0x33,0x28,0x2e,0x2f,0x3b,0x36,0x1b,0x36,0x36,0x35,0x39};

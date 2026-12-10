@@ -28,7 +28,7 @@ IDA Pro 9.0's default analysis follows the carrier instruction and does not deco
 14000101E  retn
 ```
 
-RESX `main` separates the two decodes in its console output (excerpt from the [public fixture](resx/tests/data/overlap_probe.exe)):
+RESX `main` separates the two decodes in its console output (excerpt from the [public fixture](resx/tests/data/overlap_probe.asm)):
 
 ```text
   * marks instructions involved in overlapping decode streams:
@@ -59,10 +59,10 @@ The asterisk marks the carrier instruction and the alternate `call`. The two pat
 <details>
 <summary><strong>Example 1: Encoded API resolution</strong></summary>
 
-Let's say I want to analyze a binary that hides its Windows API names with XOR and resolves them by walking the PEB loader list and the module's export table. The checked-in [C sample](resx/tests/data/manual_resolver.c) allocates a page, writes an inert byte, changes the page protection, releases it, and attempts a protected-directory listing. Its [compiled EXE](resx/tests/data/manual_resolver.exe) has no PDB, and none of the seven APIs below appear in its import table.
+Let's say I want to analyze a binary that hides its Windows API names with XOR and resolves them by walking the PEB loader list and the module's export table. The checked-in [C sample](resx/tests/data/manual_resolver.c) allocates a page, writes an inert byte, changes the page protection, releases it, and attempts a protected-directory listing. The compiled EXE has no PDB, and none of the seven APIs below appear in its import table. Build it, and the other samples, with [`build.ps1`](resx/tests/data/README.md#building).
 
 ```powershell
-> resx behavior .\resx\tests\data\manual_resolver.exe --no-pdb --no-headers
+> resx behavior .\target\test-samples\manual_resolver.exe --no-pdb --no-headers
 Dynamic API resolution: PEB loader-list walk; manual export-table walk
 [HIGH] api-resolution export-table-walk (high @ 0x0000138C)
 [HIGH] api-resolution peb-module-walk (high @ 0x00001179)
@@ -80,7 +80,7 @@ Dynamically resolved APIs (7):
 The `calls` view connects those resolutions to the indirect calls in the sample:
 
 ```powershell
-> resx calls .\resx\tests\data\manual_resolver.exe rentry --depth 8 --only dynamic --no-pdb --no-headers
+> resx calls .\target\test-samples\manual_resolver.exe rentry --depth 8 --only dynamic --no-pdb --no-headers
       ├── 0x155C  CALL  sub_00001240
       │   resolves: kernelbase!VirtualAlloc (export-table walk sub_00001240 · xor 0x5A · loader-list walk, literal)
       ├── 0x1678  CALL  kernelbase!VirtualAlloc [dynamic · export-table walk sub_00001240 · xor 0x5A · loader-list walk, literal]
@@ -96,7 +96,7 @@ With one small sample, RESX recovers the API names, the XOR key, the manual reso
 <details>
 <summary><strong>Example 2: Overlapping instruction streams</strong></summary>
 
-**Reproduce the overlap with the public fixture.** The checked-in [x64 assembly source](resx/tests/data/overlap_probe.asm) and [2 KB PE](resx/tests/data/overlap_probe.exe) live with the other public samples in [the test-data directory](resx/tests/data/README.md), which includes a warning and rebuild instructions. Its entry point and hidden callee are inert. From the repository root:
+**Reproduce the overlap with the public fixture.** The checked-in [x64 assembly source](resx/tests/data/overlap_probe.asm) lives with the other public samples in [the test-data directory](resx/tests/data/README.md), which explains how to build them. Its entry point and hidden callee are inert. From the repository root:
 
 IDA Pro 9.0's default auto-analysis of this same public PE produces this listing for `OverlapProbe`:
 
@@ -112,7 +112,7 @@ IDA Pro 9.0's default auto-analysis of this same public PE produces this listing
 IDA does not decode an instruction at `0x14000100F` or create a code reference from it to `HiddenTarget`. It does identify `HiddenTarget` separately because the fixture exports that name. On the same PE, RESX shows both streams and the call:
 
 ```powershell
-> resx dump .\resx\tests\data\overlap_probe.exe OverlapProbe --bytes --calls --no-pdb --no-color
+> resx dump .\target\test-samples\overlap_probe.exe OverlapProbe --bytes --calls --no-pdb --no-color
 OverlapProbe @ RVA 0x00001003  (ord 2)
 
 overlap_probe.exe!OverlapProbe  [RVA 0x00001003, VA 0x140001003]
@@ -136,7 +136,7 @@ API Call Map for OverlapProbe  [1 call site(s)]:
   └── 0x100F  CALL  HiddenTarget
 ```
 
-The `je` at `0x1009` enters two bytes into the `mov` at `0x100D`. The carrier instruction and overlapping `call` are both marked `*`, and each path's continuation is shown separately. The marker, addresses and bytes use distinct colours for the two paths in a terminal; the markers remain visible without colour or bytes. These lines are excerpted from the checked-in binary's output. Both tools were run without a PDB. The fixture proves this overlap behavior, but it is **not** the syscall-stub binary used for the historical IDA Pro comparison below.
+The `je` at `0x1009` enters two bytes into the `mov` at `0x100D`. The carrier instruction and overlapping `call` are both marked `*`, and each path's continuation is shown separately. The marker, addresses and bytes use distinct colours for the two paths in a terminal; the markers remain visible without colour or bytes. These lines are excerpted from the sample's output. Both tools were run without a PDB. The fixture proves this overlap behavior, but it is **not** the syscall-stub binary used for the historical IDA Pro comparison below.
 
 The historical comparison used an advanced sample that never calls `ntdll`. It carries its own syscall stub, and the stub is built to break disassemblers. It uses *overlapping instruction seams*: an always-taken `jz` lands two or three bytes inside a longer "carrier" instruction, so the same bytes decode as two different instruction streams. One of those streams is the code that actually runs. The other is a decoy that ends in a fake failure path. The sample has no PDB, and every name below was assigned by the tools.
 
@@ -218,7 +218,7 @@ Tested with RESX 2.2.1 and IDA Pro 9.0 (Hex-Rays 9.0.0.240807), both without sym
 
 Let's say I'm triaging a loader that hides every API it uses behind a hash. This is the shellcode staple: walk the PEB to find a module, walk its export table, and hash each export name until one matches a constant baked into the binary. No API name appears in the image, not even as an encoded string, so there is nothing to decode. The only way to name these calls is to know the hash construction and invert it.
 
-The checked-in [C sample](resx/tests/data/hash_resolver.c) uses ROR13 over the uppercase UTF-16 module name and the ASCII export name. It resolves `LoadLibraryA` by hash, uses it to load a library whose name is built on the stack, and then resolves a function from that library by hash too. It runs recon calls that only report string lengths, and touches an inert executable page that is never run. The [compiled EXE](resx/tests/data/hash_resolver.exe) has no PDB.
+The checked-in [C sample](resx/tests/data/hash_resolver.c) uses ROR13 over the uppercase UTF-16 module name and the ASCII export name. It resolves `LoadLibraryA` by hash, uses it to load a library whose name is built on the stack, and then resolves a function from that library by hash too. It runs recon calls that only report string lengths, and touches an inert executable page that is never run. The compiled EXE has no PDB.
 
 IDA Pro 9.0 shows each resolution as an anonymous function pointer filled from a decimal constant. Hex-Rays does rebuild the stack string, but none of the six APIs is ever named, so every later call is `v1(...)`, `v2(...)` and so on:
 
@@ -255,7 +255,7 @@ if (iVar1 != 0) {
 Both tools need a hash-database plugin and some manual retyping to get further. RESX inverts the hashes itself. It reads the rotate count from the resolver's code, tries the matching constructions against the local system's export names, and names all six APIs, including `GetUserNameW` from the library that was loaded at run time:
 
 ```powershell
-> resx behavior .\resx\tests\data\hash_resolver.exe --no-pdb --no-headers
+> resx behavior .\target\test-samples\hash_resolver.exe --no-pdb --no-headers
 Dynamic API resolution: PEB loader-list walk; API hashing (ror13-add); manual export-table walk; loader API by name
 [HIGH] api-resolution api-hashing (high @ 0x000011F8)
   APIs or modules are looked up by hash (ror13-add)
@@ -273,7 +273,7 @@ Dynamically resolved APIs (7):
 The call map then follows each resolved pointer to the indirect calls that use it, so `call r14` reads as `VirtualAlloc`:
 
 ```powershell
-> resx calls .\resx\tests\data\hash_resolver.exe 0x11D0 --depth 2 --only dynamic --no-pdb --no-headers
+> resx calls .\target\test-samples\hash_resolver.exe 0x11D0 --depth 2 --only dynamic --no-pdb --no-headers
   ├── 0x1238  CALL  sub_00001010
   │   resolves: ?!GetComputerNameW (export-table walk sub_00001010 · ror13-add hash 0x96A422A5)
   ├── 0x1287  CALL  !LoadLibraryA [dynamic · export-table walk sub_00001010 · ror13-add hash 0xEC0E4E8E]

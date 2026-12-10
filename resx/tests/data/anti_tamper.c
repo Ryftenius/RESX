@@ -1,9 +1,11 @@
-/* Public behavior sample: a launcher that asks for the Windows 11 process
- * isolation (anti-tamper) policy, plus a parent-process control that must not be
- * reported. RESX only reads it; tests never run it. The SDK does not yet declare
- * the attribute or its 28-byte policy structure.
+/*
+ * Public test sample: a launcher that requests the Windows 11 process isolation
+ * (anti-tamper) policy through UpdateProcThreadAttribute, plus a parent-process call
+ * that must not be reported. Tests only read it. The SDK does not yet declare the
+ * attribute or its 28-byte policy structure.
  *
- * cl /nologo /W4 /WX /O2 /GS /guard:cf anti_tamper.c /link /DEBUG:NONE */
+ * Built by build.ps1 in this directory (/W4 /WX /O2 /GS /guard:cf).
+ */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
@@ -11,49 +13,43 @@
 #define PROC_THREAD_ATTRIBUTE_ISOLATION_CONFIGURATION ProcThreadAttributeValue(36, FALSE, TRUE, FALSE)
 #endif
 
-typedef struct RESX_SECURITY_ISOLATION_CONFIGURATION {
+typedef struct ISOLATION_POLICY {
     BYTE opaque[28];
-} RESX_SECURITY_ISOLATION_CONFIGURATION;
+} ISOLATION_POLICY;
 
-static BOOL Launch(LPWSTR command, DWORD_PTR attribute, PVOID value, SIZE_T size) {
+/* Inlined into each caller so the attribute is a constant at every call site. */
+static __forceinline BOOL Launch(LPWSTR command, DWORD_PTR attribute, PVOID value, SIZE_T size) {
     BYTE storage[128];
     SIZE_T length = sizeof(storage);
     LPPROC_THREAD_ATTRIBUTE_LIST list = (LPPROC_THREAD_ATTRIBUTE_LIST)storage;
     STARTUPINFOEXW startup = {0};
     PROCESS_INFORMATION process = {0};
-    if (!InitializeProcThreadAttributeList(list, 1, 0, &length)
-        || !UpdateProcThreadAttribute(list, 0, attribute, value, size, NULL, NULL)) {
+    BOOL created;
+    if (!InitializeProcThreadAttributeList(list, 1, 0, &length)) {
+        return FALSE;
+    }
+    if (!UpdateProcThreadAttribute(list, 0, attribute, value, size, NULL, NULL)) {
+        DeleteProcThreadAttributeList(list);
         return FALSE;
     }
     startup.StartupInfo.cb = sizeof(startup);
     startup.lpAttributeList = list;
-    BOOL created = CreateProcessW(NULL, command, NULL, NULL, FALSE, EXTENDED_STARTUPINFO_PRESENT,
+    created = CreateProcessW(NULL, command, NULL, NULL, FALSE, EXTENDED_STARTUPINFO_PRESENT,
         NULL, NULL, &startup.StartupInfo, &process);
     DeleteProcThreadAttributeList(list);
+    if (created) {
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+    }
     return created;
 }
 
 __declspec(noinline) static BOOL LaunchIsolated(LPWSTR command) {
-    static RESX_SECURITY_ISOLATION_CONFIGURATION policy = {{1}};
-    BYTE storage[128];
-    SIZE_T length = sizeof(storage);
-    LPPROC_THREAD_ATTRIBUTE_LIST list = (LPPROC_THREAD_ATTRIBUTE_LIST)storage;
-    STARTUPINFOEXW startup = {0};
-    PROCESS_INFORMATION process = {0};
-    if (!InitializeProcThreadAttributeList(list, 1, 0, &length)
-        || !UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_ISOLATION_CONFIGURATION,
-               &policy, sizeof(policy), NULL, NULL)) {
-        return FALSE;
-    }
-    startup.StartupInfo.cb = sizeof(startup);
-    startup.lpAttributeList = list;
-    BOOL created = CreateProcessW(NULL, command, NULL, NULL, FALSE, EXTENDED_STARTUPINFO_PRESENT,
-        NULL, NULL, &startup.StartupInfo, &process);
-    DeleteProcThreadAttributeList(list);
-    return created;
+    static ISOLATION_POLICY policy = {{1}};
+    return Launch(command, PROC_THREAD_ATTRIBUTE_ISOLATION_CONFIGURATION, &policy, sizeof(policy));
 }
 
-/* Control: the same API with an ordinary attribute must not be reported. */
+/* Control: the same API with an ordinary attribute. */
 __declspec(noinline) static BOOL LaunchWithParent(LPWSTR command, HANDLE parent) {
     return Launch(command, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS, &parent, sizeof(parent));
 }

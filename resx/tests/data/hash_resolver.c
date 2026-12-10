@@ -1,3 +1,13 @@
+/*
+ * Public test sample for hashed API resolution. Modules and exports are found by
+ * ROR13 hashes instead of names, as shellcode and loaders commonly do. The executable
+ * page holds only RET and is never called; the program prints lengths, not values.
+ *
+ * Module hash: ROR13 over the uppercase UTF-16 base name. Export hash: ROR13 over the
+ * ASCII name. Neither name appears in the image.
+ *
+ * Built by build.ps1 in this directory (/O2 /MT /GS-); README Example 3 uses its output.
+ */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winternl.h>
@@ -5,14 +15,6 @@
 #include <stdint.h>
 #include <stdio.h>
 
-/*
- * Static-analysis fixture for hashed API resolution. Modules and exports are found by
- * ROR13 hashes instead of names, as shellcode and loaders commonly do. The executable
- * page holds only RET and is never called; the program prints lengths, not values.
- *
- * Module hash: ROR13 over the uppercase UTF-16 base name. Export hash: ROR13 over the
- * ASCII name. Neither name appears in the image.
- */
 #define H_KERNEL32 0x6A4ABC5Bu      /* KERNEL32.DLL */
 #define H_ADVAPI32 0xC78A43F4u      /* ADVAPI32.DLL */
 #define H_LOADLIBRARYA 0xEC0E4E8Eu

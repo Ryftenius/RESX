@@ -1,13 +1,14 @@
 #![cfg(windows)]
 
-use std::path::Path;
+mod common;
+
 use std::process::Command;
 
 use serde_json::Value;
 
 #[test]
 fn xor_names_and_manual_export_walk_are_linked_to_indirect_calls() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/manual_resolver.exe");
+    let fixture = common::sample("manual_resolver");
     let output = Command::new(env!("CARGO_BIN_EXE_resx"))
         .arg("behavior")
         .arg(&fixture)

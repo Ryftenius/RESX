@@ -1,6 +1,7 @@
 #![cfg(windows)]
 
-use std::path::Path;
+mod common;
+
 use std::process::Command;
 
 use serde_json::Value;
@@ -8,7 +9,7 @@ use serde_json::Value;
 /// `hash_resolver.exe` finds modules and exports by ROR13 hash; no API name is in the image.
 #[test]
 fn ror13_hashes_are_inverted_and_linked_to_indirect_calls() {
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hash_resolver.exe");
+    let fixture = common::sample("hash_resolver");
     let output = Command::new(env!("CARGO_BIN_EXE_resx"))
         .arg("behavior")
         .arg(&fixture)

@@ -1,5 +1,5 @@
 ; Public, inert x64 PE fixture for overlapping instruction decoding.
-; Build instructions are in README.md in this directory.
+; Built by build.ps1 in this directory (ml64 + link, no CRT); README Example 2 uses it.
 option casemap:none
 
 .code
