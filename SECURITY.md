@@ -1,9 +1,6 @@
 # Security
 
-Ryftenius takes the security of RESX seriously. RESX is built to analyze untrusted and
-hostile binaries, so every sample is treated as adversarial. A sample controls every PE
-header, section, directory, string, RVA and unwind record it contains, and any of them
-may be crafted to mislead the analyzer.
+RESX analyzes untrusted Windows binaries. Treat every sample as hostile.
 
 ## Reporting a Vulnerability
 
@@ -13,29 +10,35 @@ Report vulnerabilities privately through a
 [GitHub Security Advisory](https://github.com/Ryftenius/RESX/security/advisories/new)
 ("Report a vulnerability" on the repository's **Security** tab).
 
-To help us triage and reproduce the issue, please include as much of the following as
-possible:
+Include the following in your report.
 
 - The RESX version (`resx --version`) and Windows build
-- The type of issue (for example crash, hang, resource exhaustion, incorrect analysis,
-  path traversal or code execution)
-- The exact command, options or FFI call used
-- A sample or minimal PE file that reproduces the issue, or step-by-step reproduction
-  instructions
-- The impact of the issue, including how an attacker might exploit it
+- The exact command, options, or FFI call
+- A safe sample or the minimum steps needed to reproduce the failure on unmodified RESX
+- The first failure and whether it occurs during import or later analysis
+- The demonstrated impact and any required privileges, options, or environment changes
 
 Ryftenius will acknowledge the report, investigate, and coordinate a fix and disclosure
 with the reporter through the advisory.
 
-## What Ryftenius Considers a Vulnerability
+## Report scope
 
-Any way for a sample to cause one of the following is treated as a security issue:
+Report flaws in RESX that an attacker can trigger through a supported entry point on an unmodified build. A flaw in how RESX calls a dependency or passes it untrusted input is in scope when RESX causes the trust boundary to fail.
 
-- RESX crashing or hanging
-- Unbounded CPU or memory use
-- Incorrect or misleading analysis results
-- Embedded names or paths leading to file access or code execution on the analyst's
-  machine
+Reports that require prior control of the analyst's machine or RESX process are out of scope. This includes launching RESX, suspending it, injecting code, and patching its memory or executable to produce the reported behavior. A debugger may observe the failure. It must not create the state that triggers it.
+
+The minimum impact is denial of service or a comparable compromise of confidentiality or integrity. Incorrect analysis, cosmetic defects, and slowdown within expected limits are out of scope on their own. Use the [issue tracker](https://github.com/Ryftenius/RESX/issues) for ordinary defects.
+
+## Severity
+
+| Impact | Triage priority |
+| --- | --- |
+| Remote code execution (RCE) in the analyst's environment | High |
+| Out-of-bounds execution (sample-controlled code runs on the host) | High |
+| Denial of service during import (initial sample open, load, or parse) | Higher than runtime DoS when opening a sample is enough to trigger it |
+| Denial of service at runtime (after import) | Lower by default. Raise priority when normal analysis reliably triggers it or the impact extends beyond the RESX process. |
+
+A crash, hang, or resource exhaustion can establish DoS when it makes RESX unavailable. Execution findings require evidence that code ran on the host. A disassembly or emulation result alone does not qualify.
 
 ## Scope and Trust Boundaries
 
@@ -53,12 +56,12 @@ Within the static boundary, RESX enforces the following requirements:
 
 | Boundary | Requirement |
 | --- | --- |
-| File bytes → PE structures | Lengths, counts, arithmetic and backing bytes are checked before parsing. A declared offset is not treated as evidence that the data exists. |
-| PE mappings → analysis | Data is read through checked readers. Ambiguous overlaps are rejected. Unavailable bytes remain unavailable and are never treated as zero-filled. |
-| Linked structures → traversal | Cycles are detected and work is bounded, including long acyclic chains and repeated aliases. |
-| Embedded names → file lookup | Only plain module filenames are accepted. PDB cache names are validated and symbol-server URL segments are encoded. A sample cannot select an executable. |
-| Shared facts → cached results | Facts are bound to one immutable image, and results to one analysis session and its providers. Changed bytes require a new session. |
-| Reports → consumers | Terminal control characters are escaped, JSON is structured, and exhausted analysis budgets are reported. |
+| File bytes to PE structures | Lengths, counts, arithmetic and backing bytes are checked before parsing. A declared offset is not treated as evidence that the data exists. |
+| PE mappings to analysis | Data is read through checked readers. Ambiguous overlaps are rejected. Unavailable bytes remain unavailable and are never treated as zero-filled. |
+| Linked structures to traversal | Cycles are detected and work is bounded, including long acyclic chains and repeated aliases. |
+| Embedded names to file lookup | Only plain module filenames are accepted. PDB cache names are validated and symbol-server URL segments are encoded. A sample cannot select an executable. |
+| Shared facts to cached results | Facts are bound to one immutable image, and results to one analysis session and its providers. Changed bytes require a new session. |
+| Reports to consumers | Terminal control characters are escaped, JSON is structured, and exhausted analysis budgets are reported. |
 
 The Windows installation, the RESX executable and any configured tools are trusted.
 Input and output paths, search directories, SDK locations and symbol-server settings are
@@ -78,9 +81,7 @@ environment is outside the scope of the hostile-sample boundary.
 - Driver ownership uses indexed export and unwind lookups, so repeated aliases cannot
   force a full table scan per instruction.
 
-These are analysis limits. They are not an operating-system sandbox or a process-wide
-memory limit. Resource exhaustion, unchecked arithmetic and invalid slicing are still
-treated as security vulnerabilities.
+These limits govern analysis. Report any failure that meets the impact threshold above.
 
 ## Symbols and External Tools
 
