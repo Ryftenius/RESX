@@ -46,6 +46,15 @@ budget stops the scan. It is an array of explanatory strings and is omitted when
 no limit is reached. `finding_count` counts retained findings. A limited report
 can omit additional findings.
 
+## Delay-loaded imports
+
+`iat --json` keeps ordinary imports under `imports` and adds `delay_imports`
+when a delay-load directory yields validated names. Each delay DLL has `dll`,
+`imports`, and `mixed_addressing`. The flag is true when at least one address
+used the opposite VA/RVA form from the descriptor's attribute bit. A recovered
+name is static evidence; it does not establish that the Windows loader accepted
+the descriptor or invoked the target.
+
 ## PE triage
 
 `peinfo` may include a bounded `triage` array. Each item separates observed

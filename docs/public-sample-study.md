@@ -1,6 +1,6 @@
 # Public PE sample study
 
-RESX 2.5.1 was tested against public Windows PE specimens. Commands ran in an AppContainer with zero capabilities, using `--no-pdb --no-headers`. Each file was read as data. The sample executables were never launched.
+RESX 2.5.2 was tested against public Windows PE specimens. Commands ran in an AppContainer with zero capabilities, using `--no-pdb --no-headers`. Each file was read as data. The sample executables were never launched.
 
 ## Results
 
@@ -10,12 +10,14 @@ RESX 2.5.1 was tested against public Windows PE specimens. Commands ran in an Ap
 | [Corkami `normal.exe`](https://github.com/corkami/pocs/blob/6d277c83efdceb6916ee8c6efe6ff0639cc6193f/PE/normal.asm) | `E91E6C6673D13EF0EFD5AF5091F6C5BD5B55895C71CDD7AE23CA0E1B10E1A700` | Recovers `kernel32.dll!ExitProcess` and `msvcrt.dll!printf` despite the import directory's declared size of zero. |
 | [Corkami `tls_obfuscation.exe`](https://github.com/corkami/pocs/blob/6d277c83efdceb6916ee8c6efe6ff0639cc6193f/PE/tls_obfuscation.asm) | `161D2C4B8CAB7D080ECC63B8F11F9A24DAC5FDB3EF7B1E614503D1AC5E37FA78` | Recovers five declared TLS callback addresses, including misleading entries. Reports invalid callback references as an anomaly. Recovers `ExitProcess` and `printf`. |
 | [Corkami `imports_bogusIAT.exe`](https://github.com/corkami/pocs/blob/6d277c83efdceb6916ee8c6efe6ff0639cc6193f/PE/imports_bogusIAT.asm) | `58F5AE820861C905F40986A46E5DF155635BD8774BDD9CA5176632C0B7CE4357` | Recovers `ExitProcess` and `printf` from the lookup tables despite bogus names in the IAT. |
-| [Corkami `delayimports.exe`](https://github.com/corkami/pocs/blob/6d277c83efdceb6916ee8c6efe6ff0639cc6193f/PE/delayimports.asm) | `0FC4CB0620F95BDD624F2C78EEA4D2B59594244C6671CF249526ADF2F2CB71EC` | Recovers three standard `kernel32.dll` imports. Reports the delay-import descriptor as invalid and does not recover its `printf` entry. |
-| [LloydLabs API hashing example](https://github.com/LloydLabs/Windows-API-Hashing/tree/92a473f979ea180f33ff8addc51521e34772ba8f) | `171A4C8662FB5A303B926E6A124F0BDEB07721800D1C9B51F21C70F8594D38EC` | Reports a manual export-table walk but does not identify the SuperFastHash resolver or recover the hashed `MessageBoxA` and `Beep` calls. |
+| [Corkami `delayimports.exe`](https://github.com/corkami/pocs/blob/6d277c83efdceb6916ee8c6efe6ff0639cc6193f/PE/delayimports.asm) | `0FC4CB0620F95BDD624F2C78EEA4D2B59594244C6671CF249526ADF2F2CB71EC` | `resx iat` recovers three standard `kernel32.dll` imports and delayed `msvcrt.dll!printf` at IAT RVA `0x1140`. It labels the delay descriptor's mixed VA/RVA addressing. Strict PE validation still warns on the malformed descriptor. |
+| [LloydLabs API hashing example](https://github.com/LloydLabs/Windows-API-Hashing/tree/92a473f979ea180f33ff8addc51521e34772ba8f) | `171A4C8662FB5A303B926E6A124F0BDEB07721800D1C9B51F21C70F8594D38EC` | Reports SuperFastHash API resolution: `user32.dll!MessageBoxA` from hash `0x8B2A35F2` with indirect call at RVA `0x10AC`, and `kernel32.dll!Beep` from `0xBE01F6EF` with call at `0x10CD`. |
 
 The Corkami specimens expose import or TLS directory RVAs with a declared size of zero. RESX 2.5.0 discarded these directories. Version 2.5.1 reads file-backed bytes with bounded descriptor and callback traversal. The al-khaser output is unchanged by this fix.
 
-The LloydLabs executable was built from the linked public source with MSVC `/O2` on x64. Its source uses SuperFastHash for API lookup. The compiler warned about a wide-string argument passed to the ANSI `LoadLibrary` macro. Runtime behavior of this specimen was not tested. Al-khaser also has one computed-at-runtime API name that RESX leaves unresolved. These examples show where manual review remains necessary.
+Version 2.5.1 reported the LloydLabs export walk but left the two hashed targets unnamed; it also missed the Corkami delay import. Version 2.5.2 inverts SuperFastHash over an export dictionary, then links names to indirect calls when at least two stack-stored hashes share an inferred pointer-field spacing and pass through an export walker. No sample hashes, API names, or fixed field offsets are hard-coded. The delay-import reader tries the descriptor's declared address form first and accepts the alternate form only for file-backed, structurally valid fields. [PE format documentation](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) defines the RVA-based bit and legacy VA form.
+
+The LloydLabs executable was built from the linked public source with MSVC `/O2` on x64. The compiler warned about a wide-string argument passed to the ANSI `LoadLibrary` macro. Its runtime behavior was not tested. RESX still leaves one computed-at-runtime API name in al-khaser unresolved. Hash-table recovery currently covers the corroborated x64 stack-table pattern and does not imply support for every hash algorithm or storage layout.
 
 ## Reproduce
 
@@ -26,6 +28,7 @@ resx behavior .\al-khaser_x64.exe --json --no-pdb --no-headers
 resx peinfo .\tls_obfuscation.exe --json --no-pdb --no-headers
 resx iat .\imports_bogusIAT.exe --json --no-pdb --no-headers
 resx behavior .\lloydlabs-api-hash.exe --json --no-pdb --no-headers
+resx iat .\delayimports.exe --json --no-pdb --no-headers
 ```
 
-RESX reports static evidence and confidence. Instructions such as CPUID and RDTSC can support several purposes; their presence alone does not establish anti-debug behavior. The `delayimports.exe` descriptor remains an unresolved case.
+RESX reports static evidence and confidence. Instructions such as CPUID and RDTSC can support several purposes; their presence alone does not establish anti-debug behavior. Recovering a name from the malformed delay descriptor does not establish that Windows would load it successfully.

@@ -45,6 +45,7 @@ enum Algo {
     },
     Crc32,
     Joaat,
+    SuperFastHash,
     Fnv1a64,
 }
 
@@ -77,6 +78,7 @@ impl Algo {
             Algo::XorMul { seed, mul } => format!("xor-mul (seed 0x{seed:X}, x{mul})"),
             Algo::Crc32 => "crc32".to_owned(),
             Algo::Joaat => "jenkins one-at-a-time".to_owned(),
+            Algo::SuperFastHash => "SuperFastHash".to_owned(),
             Algo::Fnv1a64 => "fnv-1a/64".to_owned(),
         }
     }
@@ -119,11 +121,51 @@ impl Algo {
                 h ^= h >> 11;
                 u64::from(h.wrapping_add(h << 15))
             }
+            Algo::SuperFastHash => u64::from(super_fast_hash(bytes)),
             Algo::Fnv1a64 => bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
                 (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
             }),
         }
     }
+}
+
+fn super_fast_hash(bytes: &[u8]) -> u32 {
+    if bytes.is_empty() {
+        return 0;
+    }
+    let mut hash = 0u32;
+    let (chunks, tail) = bytes.as_chunks::<4>();
+    for chunk in chunks {
+        hash = hash.wrapping_add(u32::from(u16::from_le_bytes([chunk[0], chunk[1]])));
+        let value = (u32::from(u16::from_le_bytes([chunk[2], chunk[3]])) << 11) ^ hash;
+        hash = (hash << 16) ^ value;
+        hash = hash.wrapping_add(hash >> 11);
+    }
+    match tail.len() {
+        1 => {
+            hash = hash.wrapping_add(u32::from(tail[0]));
+            hash ^= hash << 10;
+            hash = hash.wrapping_add(hash >> 1);
+        }
+        2 => {
+            hash = hash.wrapping_add(u32::from(u16::from_le_bytes([tail[0], tail[1]])));
+            hash ^= hash << 11;
+            hash = hash.wrapping_add(hash >> 17);
+        }
+        3 => {
+            hash = hash.wrapping_add(u32::from(u16::from_le_bytes([tail[0], tail[1]])));
+            hash ^= hash << 16;
+            hash ^= u32::from(tail[2]) << 18;
+            hash = hash.wrapping_add(hash >> 11);
+        }
+        _ => {}
+    }
+    hash ^= hash << 3;
+    hash = hash.wrapping_add(hash >> 5);
+    hash ^= hash << 4;
+    hash = hash.wrapping_add(hash >> 17);
+    hash ^= hash << 25;
+    hash.wrapping_add(hash >> 6)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -251,6 +293,7 @@ fn catalog(hints: &Hints) -> (Vec<Algo>, Vec<Algo>) {
         },
         Algo::Crc32,
         Algo::Joaat,
+        Algo::SuperFastHash,
         Algo::Fnv1a64,
     ]
     .into_iter()
@@ -353,6 +396,8 @@ mod tests {
             .hash(b"a"),
             177_670
         );
+        assert_eq!(Algo::SuperFastHash.hash(b"MessageBoxA"), 0x8B2A35F2);
+        assert_eq!(Algo::SuperFastHash.hash(b"Beep"), 0xBE01F6EF);
     }
 
     #[test]
@@ -389,5 +434,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(both.names.len(), 2);
+    }
+
+    #[test]
+    fn super_fast_hash_inversion_uses_multiple_export_names() {
+        let names = ["VirtualAlloc", "VirtualFree", "Sleep"];
+        let values = [
+            Algo::SuperFastHash.hash(b"VirtualAlloc"),
+            Algo::SuperFastHash.hash(b"VirtualFree"),
+        ];
+        let found = invert(&values, &Hints::default(), &names).unwrap();
+        assert_eq!(found.algorithm, "SuperFastHash");
+        assert_eq!(
+            found.names.get(&values[0]).map(String::as_str),
+            Some("VirtualAlloc")
+        );
+        assert_eq!(
+            found.names.get(&values[1]).map(String::as_str),
+            Some("VirtualFree")
+        );
     }
 }

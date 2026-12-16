@@ -5,6 +5,7 @@ pub(crate) mod dictionary;
 mod hashes;
 mod image;
 mod machine;
+mod stack_hashes;
 mod strings;
 
 pub use crate::providers::legacy::{
@@ -742,6 +743,7 @@ fn report(functions: &[image::Function], facts: &[Facts], ctx: &Context<'_>) -> 
         resolved.call_sites.sort_unstable();
         resolved.call_sites.dedup();
     }
+    stack_hashes::recover(functions, facts, ctx, &mut out);
     let sites: Vec<u32> = out.resolved.iter().map(|resolved| resolved.site).collect();
     out.resolved.sort_by_key(|resolved| resolved.site);
     let positions: HashMap<u32, usize> = out

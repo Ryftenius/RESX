@@ -94,6 +94,52 @@ fn scalar_reads_do_not_wrap_offsets() {
 }
 
 #[test]
+fn delay_imports_recover_rva_and_mixed_va_rva_fields() {
+    let mut pe = image();
+    pe.arch = 32;
+    pe.image_base = 0x400000;
+    pe.data_dirs[13] = (0x1040, 64);
+    let mut raw = vec![0u8; 0x400];
+    raw[0x2a0..0x2ab].copy_from_slice(b"msvcrt.dll\0");
+    raw[0x2c0..0x2c4].copy_from_slice(&0x1010u32.to_le_bytes());
+    raw[0x2d0..0x2d4].copy_from_slice(&0x10e0u32.to_le_bytes());
+    raw[0x2e2..0x2e9].copy_from_slice(b"printf\0");
+    let put = |raw: &mut [u8], offset: usize, value: u32| {
+        raw[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    };
+    put(&mut raw, 0x240, 1);
+    put(&mut raw, 0x244, 0x10a0);
+    put(&mut raw, 0x24c, 0x10c0);
+    put(&mut raw, 0x250, 0x10d0);
+    let standard = read_delay_imports(&pe, &raw);
+    assert_eq!(standard.len(), 1);
+    assert_eq!(standard[0].entries[0].name, "printf");
+    assert!(!standard[0].mixed_addressing);
+
+    // An old-style VA descriptor may contain a field encoded as an RVA.
+    put(&mut raw, 0x240, 0);
+    put(&mut raw, 0x244, 0x4010a0);
+    put(&mut raw, 0x250, 0x4010d0);
+    let mixed = read_delay_imports(&pe, &raw);
+    assert_eq!(mixed.len(), 1);
+    assert_eq!(mixed[0].entries[0].name, "printf");
+    assert!(mixed[0].mixed_addressing);
+    assert_eq!(
+        resolve_iat_slot(&pe, &raw, 0x10c0),
+        Some(("msvcrt.dll".into(), "printf".into()))
+    );
+    assert_eq!(
+        import_slot_map_by_rva(&pe, &raw)
+            .get(&0x10c0)
+            .map(|entry| entry.1.as_str()),
+        Some("printf")
+    );
+
+    put(&mut raw, 0x2d0, 0xdead_beef);
+    assert!(read_delay_imports(&pe, &raw).is_empty());
+}
+
+#[test]
 fn strings_require_terminators_and_valid_encoding_inside_the_region() {
     assert_eq!(read_cstr_checked(b"name\0", 0, 5).as_deref(), Some("name"));
     assert!(read_cstr_checked(b"name\0", 0, 4).is_none());
