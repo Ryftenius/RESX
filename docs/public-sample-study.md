@@ -21,6 +21,39 @@ The LloydLabs executable was built from the linked public source with MSVC `/O2`
 
 The LloydLabs behavior output also retains an unlinked `#2` ordinal candidate at RVA `0x10BA`. The source passes `2` as a table-entry count to `resolve_init`; that candidate is not evidence of an ordinal API call. The two named indirect calls above are separate, corroborated results.
 
+## Output excerpts and checks
+
+The following fields are selected from the captured RESX 2.5.2 JSON output. The table above identifies each input by SHA-256; the commands below reproduce the reports.
+
+**LloydLabs API hashing.** The two named records have indirect call sites. The unlinked `#2` record does not:
+
+```jsonl
+{"api":"MessageBoxA","api_source":"SuperFastHash hash 0x8B2A35F2","module":"user32.dll","call_sites":["0x000010AC"],"site":"0x00001029"}
+{"api":"Beep","api_source":"SuperFastHash hash 0xBE01F6EF","module":"kernel32.dll","call_sites":["0x000010CD"],"site":"0x0000104F"}
+{"api":"#2","api_source":"ordinal","call_sites":[],"site":"0x000010BA"}
+```
+
+The linked source uses SuperFastHash in an export walk and passes a count of `2` to `resolve_init`. This source check supports the two named mappings and identifies the `#2` output as a false positive. It does not establish support for other hashing layouts.
+
+**Corkami mixed delay import.** `resx iat --json` recovers a name and flags the addressing anomaly:
+
+```json
+{"dll":"msvcrt.dll","imports":[{"name":"printf","slot_rva":"0x00001140"}],"mixed_addressing":true}
+```
+
+`resx peinfo --json` also reports `directory-validation: warn` with the detail `Directory 13: delay import VA is outside image addressing`. Recovery is a static analysis result, not evidence that the Windows loader accepts this descriptor.
+
+**Corkami zero-size import directory.** `normal.exe` declares a valid import RVA and size zero. The bounded reader in RESX 2.5.2 reports:
+
+```json
+[
+  {"dll":"kernel32.dll","imports":[{"name":"ExitProcess","slot_rva":"0x000010D0"}]},
+  {"dll":"msvcrt.dll","imports":[{"name":"printf","slot_rva":"0x000010D8"}]}
+]
+```
+
+RESX 2.5.0 returned an empty import list for this directory shape. The current output demonstrates the fix for this specimen; it does not measure performance or accuracy against another analyzer.
+
 ## Reproduce
 
 Obtain the files from the linked public projects and verify the hashes above. Use an isolated environment with internet access blocked for the analysis process.
