@@ -2,6 +2,13 @@
 
 All notable public changes to RESX are recorded here.
 
+## 2.5.2 - 2026-12-16
+
+### PE analysis
+
+- Recovered delay-loaded imports from RVA-based and legacy VA-based descriptors. When a malformed descriptor mixes the two forms, RESX accepts only file-backed, structurally valid fields and labels the recovery as mixed addressing. The public Corkami `delayimports.exe` now reports its delayed `msvcrt.dll!printf` in `resx iat`; strict PE validation still warns about the descriptor.
+- Added SuperFastHash to API-hash inversion and recovered x64 stack-initialized hash tables when at least two distinct export hashes align with indirect calls through an inferred pointer-field offset. The LloydLabs example now names `MessageBoxA` and `Beep` and links their indirect call RVAs. No sample names, hash constants, or fixed table offsets are embedded in the resolver.
+
 ## 2.5.1 - 2026-12-16
 
 ### PE compatibility
