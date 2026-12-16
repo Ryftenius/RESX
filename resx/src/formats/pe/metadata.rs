@@ -238,7 +238,7 @@ pub(crate) fn read_data_contents(pe: &PeFile, raw: &[u8]) -> PeDataContents {
 pub fn read_tls_info(pe: &PeFile, raw: &[u8]) -> Option<PeTlsInfo> {
     let (dir_rva, dir_size) = pe.data_dir(IMAGE_DIRECTORY_ENTRY_TLS);
     let min_size = if pe.arch == 64 { 40usize } else { 24usize };
-    if dir_rva == 0 || dir_size < min_size as u32 {
+    if dir_rva == 0 || (dir_size != 0 && dir_size < min_size as u32) {
         return None;
     }
     let off = pe.rva_to_offset(dir_rva)?;
@@ -670,7 +670,7 @@ pub(super) fn metadata_anomalies(pe: &PeFile, raw: &[u8]) -> Vec<super::types::P
         let mut terminated = false;
         if let Some(directory) = pe
             .rva_slice(raw, tls_rva, minimum)
-            .filter(|_| tls_size as usize >= minimum)
+            .filter(|_| tls_size == 0 || tls_size as usize >= minimum)
         {
             let table_va = if width == 8 {
                 read_u64(directory, 24)

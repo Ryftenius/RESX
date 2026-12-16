@@ -4,7 +4,12 @@ use std::collections::HashMap;
 
 pub fn read_imports(pe: &PeFile, raw: &[u8]) -> Vec<ImportDll> {
     let (rva, size) = pe.data_dir(IMAGE_DIRECTORY_ENTRY_IMPORT);
-    let Some(directory) = pe.rva_slice(raw, rva, size as usize).filter(|_| rva != 0) else {
+    let Some(directory) = (if size == 0 {
+        pe.rva_bytes(raw, rva)
+    } else {
+        pe.rva_slice(raw, rva, size as usize)
+    })
+    .filter(|_| rva != 0) else {
         return Vec::new();
     };
     let width = if pe.arch == 64 { 8usize } else { 4usize };

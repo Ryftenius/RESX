@@ -36,6 +36,17 @@ impl Budget {
 
 fn region<'a>(pe: &PeFile, raw: &'a [u8], index: usize) -> Check<&'a [u8]> {
     let (rva, size) = pe.data_dir(index);
+    if size == 0 && index == 1 && rva != 0 {
+        return pe
+            .rva_bytes(raw, rva)
+            .ok_or("directory range is not unambiguously file-backed");
+    }
+    if size == 0 && index == 9 && rva != 0 {
+        let minimum = if pe.arch == 64 { 40 } else { 24 };
+        return pe
+            .rva_slice(raw, rva, minimum)
+            .ok_or("directory range is not unambiguously file-backed");
+    }
     pe.rva_slice(raw, rva, size as usize)
         .ok_or("directory range is not unambiguously file-backed")
 }

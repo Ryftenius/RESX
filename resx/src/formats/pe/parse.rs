@@ -331,6 +331,20 @@ pub fn parse_pe(raw: &[u8]) -> Result<PeFile, PeError> {
         if index == 8 && address != 0 && size == 0 && pe.rva_slice(raw, address, 1).is_some() {
             continue;
         }
+        // Some loadable PEs omit the size of their import or TLS directory.
+        // Readers use file-backed regions and bounded terminators for these structures.
+        if size == 0 && address != 0 && matches!(index, 1 | 9) {
+            let minimum = if index == 1 {
+                20
+            } else if pe.arch == 64 {
+                40
+            } else {
+                24
+            };
+            if pe.rva_slice(raw, address, minimum).is_some() {
+                continue;
+            }
+        }
         let valid = address != 0
             && size != 0
             && if index == 4 {
@@ -511,6 +525,39 @@ mod section_name_tests {
             let _ = crate::formats::pe::find_startup_routines(&pe, raw);
             let _ = super::super::validation::check(&pe, raw);
         }
+    }
+
+    #[test]
+    fn zero_sized_import_directory_recovers_backed_descriptors() {
+        let mut raw = image_with_directory(1, 0x1000, 0);
+        for (offset, value) in [
+            (0x200, 0x1050u32),
+            (0x20c, 0x1040),
+            (0x210, 0x1060),
+            (0x250, 0x1070),
+            (0x260, 0x1070),
+        ] {
+            raw[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        raw[0x240..0x24d].copy_from_slice(b"KERNEL32.dll\0");
+        raw[0x272..0x27e].copy_from_slice(b"ExitProcess\0");
+        let pe = super::parse_pe(&raw).unwrap();
+        assert_eq!(pe.data_dir(1), (0x1000, 0));
+        let imports = crate::formats::pe::read_imports(&pe, &raw);
+        assert_eq!(imports.len(), 1);
+        assert_eq!(imports[0].entries[0].name, "ExitProcess");
+    }
+
+    #[test]
+    fn zero_sized_tls_directory_recovers_backed_callbacks() {
+        let mut raw = image_with_directory(9, 0x1040, 0);
+        raw[0x258..0x260].copy_from_slice(&0x1080u64.to_le_bytes());
+        raw[0x280..0x288].copy_from_slice(&0x1020u64.to_le_bytes());
+        let pe = super::parse_pe(&raw).unwrap();
+        assert_eq!(pe.data_dir(9), (0x1040, 0));
+        let tls = crate::formats::pe::read_tls_info(&pe, &raw).unwrap();
+        assert_eq!(tls.callbacks.len(), 1);
+        assert_eq!(tls.callbacks[0].rva, 0x1020);
     }
 
     #[test]
