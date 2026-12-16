@@ -19,6 +19,8 @@ Version 2.5.1 reported the LloydLabs export walk but left the two hashed targets
 
 The LloydLabs executable was built from the linked public source with MSVC `/O2` on x64. The compiler warned about a wide-string argument passed to the ANSI `LoadLibrary` macro. Its runtime behavior was not tested. RESX still leaves one computed-at-runtime API name in al-khaser unresolved. Hash-table recovery currently covers the corroborated x64 stack-table pattern and does not imply support for every hash algorithm or storage layout.
 
+The LloydLabs behavior output also retains an unlinked `#2` ordinal candidate at RVA `0x10BA`. The source passes `2` as a table-entry count to `resolve_init`; that candidate is not evidence of an ordinal API call. The two named indirect calls above are separate, corroborated results.
+
 ## Reproduce
 
 Obtain the files from the linked public projects and verify the hashes above. Use an isolated environment with internet access blocked for the analysis process.
