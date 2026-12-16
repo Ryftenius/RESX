@@ -2,6 +2,12 @@
 
 All notable public changes to RESX are recorded here.
 
+## 2.5.1 - 2026-12-16
+
+### PE compatibility
+
+- Recovered imports and TLS callbacks when their data-directory RVA is valid and file-backed but the declared size is zero. Reads remain confined to the unambiguous file-backed region and existing traversal limits. Verified against public Corkami PE samples, including `tls_obfuscation.exe` and `imports_bogusIAT.exe`.
+
 ## 2.5.0 - 2026-11-17
 
 ### Security fixes
